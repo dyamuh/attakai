@@ -2,7 +2,6 @@
 """Fullscreen Spotify player and synchronized lyrics overlay for Waybar."""
 
 import fcntl
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import math
@@ -10,11 +9,15 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import threading
+import time
 import unicodedata
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+os.environ["GDK_BACKEND"] = "wayland"
 
 import gi
 
@@ -29,7 +32,10 @@ HOME = Path.home()
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", HOME / ".cache")) / "waybar"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp"))
 LOCK_PATH = RUNTIME / "waybar-player-overlay.lock"
+PREFETCH_LOCK = RUNTIME / "waybar-player-overlay-prefetch.lock"
 CSS_PATH = Path(__file__).with_name("player-overlay.css")
+LYRICS_CACHE = CACHE / "lyrics"
+LEGACY_LYRICS_CACHE = LYRICS_CACHE / "current-liriqo.json"
 
 
 def command(*args, timeout=1.0):
@@ -109,8 +115,11 @@ def fetch_liriqo_lyrics(track):
             "Accept": "application/json",
         },
     )
-    with urllib.request.urlopen(request, timeout=8) as response:
-        return json.dumps(json.loads(response.read().decode("utf-8")), ensure_ascii=False)
+    with urllib.request.urlopen(request, timeout=6) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if not isinstance(payload, (dict, list)):
+        return ""
+    return json.dumps(payload, ensure_ascii=False)
 
 
 def fetch_lrcmux_lyrics(track):
@@ -123,8 +132,11 @@ def fetch_lrcmux_lyrics(track):
             "Referer": "https://lrcmux.dev/",
         },
     )
-    with urllib.request.urlopen(request, timeout=8) as response:
-        return json.dumps(json.loads(response.read().decode("utf-8")), ensure_ascii=False)
+    with urllib.request.urlopen(request, timeout=6) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if not isinstance(payload, (dict, list)):
+        return ""
+    return json.dumps(payload, ensure_ascii=False)
 
 
 def fetch_lrclib_lyrics(track):
@@ -137,24 +149,34 @@ def fetch_lrclib_lyrics(track):
         "https://lrclib.net/api/get?" + urllib.parse.urlencode(params),
         headers={"User-Agent": "WaybarFullscreenPlayer/1.0 (local desktop player)"},
     )
-    with urllib.request.urlopen(request, timeout=6) as response:
+    with urllib.request.urlopen(request, timeout=5) as response:
         payload = json.loads(response.read().decode("utf-8"))
+    if not isinstance(payload, dict):
+        return ""
     return payload.get("syncedLyrics") or payload.get("plainLyrics") or ""
 
 
-def fetch_lyrics(track):
-    providers = (fetch_liriqo_lyrics, fetch_lrcmux_lyrics, fetch_lrclib_lyrics)
-    executor = ThreadPoolExecutor(max_workers=len(providers), thread_name_prefix="lyrics-provider")
-    futures = [executor.submit(provider, track) for provider in providers]
-    for future in futures:
+def fetch_provider(provider, track, attempts=2):
+    for attempt in range(attempts):
         try:
-            result = future.result()
+            result = provider(track)
             if result and parse_lyrics(result):
-                executor.shutdown(wait=False, cancel_futures=True)
+                return result
+        except Exception:
+            pass
+        if attempt + 1 < attempts:
+            time.sleep(0.4 * (attempt + 1))
+    return ""
+
+
+def fetch_lyrics(track):
+    for provider in (fetch_liriqo_lyrics, fetch_lrcmux_lyrics, fetch_lrclib_lyrics):
+        try:
+            result = fetch_provider(provider, track)
+            if result and parse_lyrics(result):
                 return result
         except Exception:
             continue
-    executor.shutdown(wait=False, cancel_futures=True)
     return ""
 
 
@@ -167,6 +189,10 @@ def parse_json_lyrics(raw):
     """Parse timed or plain lyrics from the Liriqo response."""
     try:
         data = raw if isinstance(raw, dict) else json.loads(raw)
+        if not isinstance(data, dict):
+            return []
+        if data.get("error") or data.get("status") == "error":
+            return []
         primary = data.get("primary")
         if isinstance(primary, dict):
             items = primary.get("timed")
@@ -215,9 +241,9 @@ def parse_json_lyrics(raw):
                 return [(None, line.strip()) for line in plain.splitlines() if line.strip()]
             return []
 
-        items = data["lyrics"]
+        items = data.get("lyrics")
         if not isinstance(items, list):
-            return None
+            return []
         lines = []
         for item in items:
             if not isinstance(item, dict):
@@ -246,6 +272,19 @@ def parse_json_lyrics(raw):
 
 
 def parse_lyrics(raw):
+    if isinstance(raw, str):
+        stripped = raw.lstrip()
+        if stripped.startswith("{"):
+            parsed = parse_json_lyrics(raw)
+            return parsed if parsed is not None else []
+        if stripped.startswith("["):
+            try:
+                data = json.loads(raw)
+            except ValueError:
+                pass
+            else:
+                parsed = parse_json_lyrics(data)
+                return parsed if parsed is not None else []
     parsed = parse_json_lyrics(raw)
     if parsed is not None:
         return parsed
@@ -264,6 +303,108 @@ def parse_lyrics(raw):
         elif raw_line.strip() and not raw_line.strip().startswith("["):
             lines.append((None, raw_line.strip()))
     return lines
+
+
+def atomic_write_json(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        temp.replace(path)
+        return True
+    except (OSError, TypeError, ValueError):
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
+def read_json_dict(path):
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return payload if isinstance(payload, dict) else {}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+def track_cache_id(track):
+    key = "\x1f".join(
+        unicodedata.normalize("NFKC", str(track.get(field, "") or "")).strip().casefold()
+        for field in ("title", "artist")
+    )
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def track_cache_path(track):
+    return LYRICS_CACHE / f"{track_cache_id(track)}.json"
+
+
+def read_cached_lyrics(track):
+    payload = read_json_dict(track_cache_path(track))
+    text = payload.get("lyrics", "")
+    if isinstance(text, str) and text and parse_lyrics(text):
+        return text
+    legacy = read_json_dict(LEGACY_LYRICS_CACHE)
+    if legacy.get("track_key") == track.get("key") and isinstance(legacy.get("lyrics"), str):
+        return legacy["lyrics"]
+    return ""
+
+
+def write_cached_lyrics(track, text):
+    if not isinstance(text, str) or not text or not parse_lyrics(text):
+        return False
+    return atomic_write_json(track_cache_path(track), {
+        "track_key": track.get("key", ""),
+        "title": track.get("title", ""),
+        "artist": track.get("artist", ""),
+        "lyrics": text,
+        "fetched_at": time.time(),
+    })
+
+
+def prune_lyrics_cache():
+    try:
+        files = [p for p in LYRICS_CACHE.glob("*.json") if p.is_file()]
+        if len(files) <= 200:
+            return
+        now = time.time()
+        for path in sorted(files, key=lambda p: p.stat().st_mtime)[:-200]:
+            if now - path.stat().st_mtime > 7 * 86400:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
+def prefetch_daemon():
+    LYRICS_CACHE.mkdir(parents=True, exist_ok=True)
+    seen = {}
+    last_prune = 0.0
+    while True:
+        now = time.time()
+        try:
+            track = metadata()
+            if track["title"]:
+                key = track_cache_id(track)
+                if not read_cached_lyrics(track) and now - seen.get(key, 0) > 60:
+                    seen[key] = now
+                    def worker(current=track):
+                        try:
+                            text = fetch_lyrics(current)
+                            if text:
+                                write_cached_lyrics(current, text)
+                        except Exception:
+                            pass
+                    threading.Thread(target=worker, daemon=True).start()
+            if now - last_prune > 300:
+                prune_lyrics_cache()
+                last_prune = now
+        except Exception:
+            pass
+        time.sleep(1.0)
 
 
 def grapheme_splits(text):
@@ -676,15 +817,14 @@ class PlayerOverlay:
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def start_lyrics_fetch(self, track, force=False):
+    def start_lyrics_fetch(self, track, force=False, attempt=0):
         key = track["key"]
         self.lyrics_key = key
         self.lyric_lines = []
         self.last_lyrics_index = -2
         self.build_lyrics()
 
-        self.clear_lyrics_cache_for_other_track(key)
-        cached = "" if force else self.read_lyrics_cache(key)
+        cached = "" if force else read_cached_lyrics(track)
         if cached:
             self.finish_lyrics(key, cached)
             return
@@ -692,76 +832,50 @@ class PlayerOverlay:
         self.retry_lyrics.hide()
 
         def worker():
-            text = fetch_lyrics(track)
-            GLib.idle_add(self.finish_lyrics, key, text)
+            text = ""
+            try:
+                text = fetch_lyrics(track)
+            except Exception:
+                pass
+            GLib.idle_add(self.finish_lyrics, key, text, attempt, track)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def finish_lyrics(self, key, text):
+    def finish_lyrics(self, key, text, attempt=0, track=None):
         if key != self.lyrics_key:
             return False
-        self.lyric_lines = parse_lyrics(text)
-        self.show_note("" if self.lyric_lines else "Lyrics unavailable for this track.")
+        try:
+            self.lyric_lines = parse_lyrics(text)
+        except Exception:
+            self.lyric_lines = []
         if self.lyric_lines:
+            self.show_note("")
             self.retry_lyrics.hide()
-            self.write_lyrics_cache(key, text)
+            write_cached_lyrics(track or self.track, text)
         else:
+            self.show_note("Lyrics unavailable for this track. Retrying…" if attempt < 2
+                           else "Lyrics unavailable for this track.")
             self.retry_lyrics.show()
+            if attempt < 2:
+                GLib.timeout_add_seconds(3 * (attempt + 1), self.auto_retry_lyrics, key, attempt + 1)
         self.last_lyrics_index = -2
         self.build_lyrics()
         self.render_lyrics(0)
         return False
 
+    def auto_retry_lyrics(self, key, attempt):
+        if key != self.lyrics_key or not self.track:
+            return False
+        cached = read_cached_lyrics(self.track)
+        if cached:
+            self.finish_lyrics(key, cached)
+        else:
+            self.start_lyrics_fetch(self.track, force=True, attempt=attempt)
+        return False
+
     def retry_lyrics_clicked(self, *_):
         if self.track:
             self.start_lyrics_fetch(self.track, force=True)
-
-    @staticmethod
-    def lyrics_cache_path(_key=None):
-        return CACHE / "lyrics" / "current-liriqo.json"
-
-    @classmethod
-    def clear_lyrics_cache_for_other_track(cls, key):
-        path = cls.lyrics_cache_path()
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-            if payload.get("track_key") != key:
-                path.unlink(missing_ok=True)
-        except FileNotFoundError:
-            pass
-        except (OSError, ValueError, TypeError):
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass
-
-    @classmethod
-    def read_lyrics_cache(cls, key):
-        try:
-            payload = json.loads(cls.lyrics_cache_path().read_text(encoding="utf-8"))
-            if payload.get("track_key") != key:
-                return ""
-            text = payload.get("lyrics", "")
-            return text if text and parse_lyrics(text) else ""
-        except (OSError, ValueError, TypeError):
-            return ""
-
-    @classmethod
-    def write_lyrics_cache(cls, key, text):
-        path = cls.lyrics_cache_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_suffix(".tmp")
-        try:
-            temp.write_text(
-                json.dumps({"track_key": key, "lyrics": text}, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            temp.replace(path)
-        except OSError:
-            try:
-                temp.unlink(missing_ok=True)
-            except OSError:
-                pass
 
     def build_lyrics(self):
         for child in self.lyrics_list.get_children():
@@ -965,6 +1079,21 @@ class PlayerOverlay:
         return True
 
 
+def prefetch_main():
+    try:
+        PREFETCH_LOCK.parent.mkdir(parents=True, exist_ok=True)
+        lock = open(PREFETCH_LOCK, "a+")
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (OSError, BlockingIOError):
+        return 0
+    lock.seek(0)
+    lock.truncate()
+    lock.write(str(os.getpid()))
+    lock.flush()
+    prefetch_daemon()
+    return 0
+
+
 def main():
     lock = None
     lock_path = None
@@ -998,4 +1127,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--prefetch" in sys.argv:
+        raise SystemExit(prefetch_main())
     raise SystemExit(main())

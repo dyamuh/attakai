@@ -1,6 +1,5 @@
 {
     "position": "top",
-    "height": 50,
     "margin-top": 15,
     "modules-left": [
         "custom/launcher",

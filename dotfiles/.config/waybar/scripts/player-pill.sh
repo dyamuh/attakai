@@ -3,6 +3,9 @@
 set -u
 mode="${1:-title}"
 
+lock="${XDG_RUNTIME_DIR:-/tmp}/waybar-player-overlay-prefetch.lock"
+flock -n "$lock" true 2>/dev/null && (nohup "$HOME/.config/waybar/scripts/player-overlay.py" --prefetch >/dev/null 2>&1 &)
+
 hidden_art() {
     printf '%s\n' /nonexistent
 }

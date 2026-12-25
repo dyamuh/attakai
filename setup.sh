@@ -1,7 +1,7 @@
 #!/bin/bash
 
 echo installing base dev tools
-sudo pacman -S --needed --noconfirm base-devel git zsh hyprland kitty rofi waybar swaync qt5-wayland qt6-wayland xorg-xwayland xdg-desktop-portal-hyprland hyprlock hypridle pipewire pipewire-pulse wireplumber jdk17-openjdk polkit-kde-agent exa awww flameshot brightnessctl pavucontrol dolphin ttf-jetbrains-mono-nerd fastfetch flameshot awww-daemon
+sudo pacman -S --needed --noconfirm base-devel git zsh hyprland kitty rofi waybar swaync qt5-wayland qt6-wayland xorg-xwayland xdg-desktop-portal-hyprland hyprlock hypridle pipewire pipewire-pulse wireplumber jdk17-openjdk polkit-kde-agent exa awww flameshot brightnessctl pavucontrol dolphin ttf-jetbrains-mono-nerd fastfetch flameshot awww-daemon pavucontrol
 
 echo installing fonts
 pacman -S --noconfirm noto-fonts noto-fonts-cjk noto-fonts-emoji noto-fonts-extra

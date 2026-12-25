@@ -13,6 +13,7 @@
 - fixed electron apps with ozone layer to fix blurring issue
 - added hyprland.lua to configure shortcuts easier
 - fixed themeswitcher script to acuratly switch themes
+- fixed apps taking too long to open
 
 ### rofi fixes
 - fixed colors.rasi hardcoded path
