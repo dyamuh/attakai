@@ -1,0 +1,53 @@
+* {
+    font-family: "JetBrainsMono Nerd Font", "JetBrains Mono", monospace;
+    font-weight: 500;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+    outline-width: 0;
+}
+window.player-overlay { background: alpha(shade(@bg0, 0.8), 0.85); color: @fg0; }
+.card { background: @bg0; border: 2px solid @yellow; border-radius: 24px; padding: 28px; }
+
+.track-title { color: @fg0; font-size: 20px; font-weight: 800; }
+.track-meta { color: mix(@fg0, @bg0, 0.3); font-size: 14px; }
+.time-label { color: mix(@fg0, @bg0, 0.3); font-size: 12px; }
+
+button { background-image: none; box-shadow: none; border: none; }
+.transport button {
+    background-color: transparent;
+    min-width: 44px; min-height: 44px; padding: 0; border-radius: 22px;
+}
+.transport button:hover { background-color: @bg1; }
+.transport button.primary { background-color: @yellow; min-width: 56px; min-height: 56px; border-radius: 28px; }
+.transport button.primary:hover { background-color: @yellow; }
+
+scale { padding: 6px 0; min-height: 8px; }
+scale trough { background-image: none; background-color: @bg1; border: none; box-shadow: none; min-height: 6px; border-radius: 3px; }
+scale highlight { background-image: none; background-color: @yellow; border: none; min-height: 6px; border-radius: 3px; }
+scale slider {
+    background-image: none; background-color: @yellow; border: none; box-shadow: none;
+    min-width: 14px; min-height: 14px; margin: -4px; border-radius: 7px;
+}
+
+.lyrics-card { background: shade(@bg0, 0.9); border-radius: 16px; padding: 24px; }
+.lyrics-scroll, .lyrics-scroll viewport { background: transparent; border: none; }
+.lyrics-scroll undershoot, .lyrics-scroll overshoot { background: none; }
+.lyrics-heading { color: mix(@fg0, @bg0, 0.3); font-size: 12px; font-weight: 800; }
+.lyrics-note { color: @gray; font-size: 12px; }
+.retry-lyrics { background-color: @bg1; color: @yellow; border-radius: 12px; padding: 8px 14px; }
+.retry-lyrics:hover { background-color: shade(@bg1, 1.2); }
+
+.lyric {
+    font-size: 18px; padding: 4px 10px; color: transparent;
+    transition: font-size 0.25s ease, color 0.25s ease, text-shadow 0.25s ease;
+}
+.lyric.plain { color: @fg0; }
+.lyric.near1 { text-shadow: 0 0 1px alpha(@fg0, 0.55); }
+.lyric.near2 { text-shadow: 0 0 2px alpha(@fg0, 0.65); }
+.lyric.near3 { text-shadow: 0 0 3px alpha(@fg0, 0.75); }
+.lyric.far { text-shadow: 0 0 4px alpha(@fg0, 0.85); }
+.lyric.current { color: @yellow; font-size: 26px; font-weight: 800; text-shadow: none; }
+.lyric-parenthetical { font-size: 13px; padding-top: 0; padding-left: 20px; font-style: italic; }
+.lyric.lyric-parenthetical.current { font-size: 15px; font-weight: 600; }
+.lyric.hover { color: @fg0; text-shadow: none; }
+.lyric.current.hover { color: @yellow; }

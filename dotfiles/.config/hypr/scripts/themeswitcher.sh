@@ -21,7 +21,11 @@ ln -sf "$ROFI_THEMES/$SELECTED.rasi" "$HOME/.config/rofi/colors.rasi"
 ln -sf "$WAYBAR_THEMES/$SELECTED.css" "$HOME/.config/waybar/colors.css"
 
 WALLPAPER=$(find "$WALL_DIR" -name "$SELECTED.*" | head -n 1)
-swww img "$WALLPAPER" --transition-type wipe
+if command -v awww >/dev/null 2>&1; then
+    awww img "$WALLPAPER" --transition-type wipe
+elif command -v swww >/dev/null 2>&1; then
+    swww img "$WALLPAPER" --transition-type wipe
+fi
 
 if [ "$SELECTED" == "rosepine" ]; then
     echo "\$border = rgba(d7827eee)" > "$HOME/.config/hypr/colors.conf"

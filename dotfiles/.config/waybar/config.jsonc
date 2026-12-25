@@ -3,18 +3,72 @@
     "margin-top": 15,
     "modules-left": [
         "custom/launcher",
-        "clock"
+        "clock",
+        "group/player"
     ],
     "modules-center": [
         "hyprland/workspaces"
     ],
     "modules-right": [
-        "tray",
-        "pulseaudio",
-        "network",
-        "battery",
-        "custom/notification"
+        "group/status"
     ],
+    "group/player": {
+        "orientation": "horizontal",
+        "modules": [
+            "image#album-art",
+            "custom/player-title",
+            "custom/player-prev",
+            "custom/player-toggle",
+            "custom/player-next"
+        ]
+    },
+    "group/status": {
+        "orientation": "horizontal",
+        "modules": [
+            "tray",
+            "pulseaudio",
+            "network",
+            "battery",
+            "custom/notification"
+        ]
+    },
+    "image#album-art": {
+        "exec": "~/.config/waybar/scripts/player-pill.sh art",
+        "interval": 1,
+        "size": 32,
+        "on-click": "~/.config/waybar/scripts/launch-player-overlay.sh"
+    },
+    "custom/player-prev": {
+        "exec": "~/.config/waybar/scripts/player-pill.sh prev-icon",
+        "interval": 1,
+        "hide-empty-text": true,
+        "format": "{}",
+        "on-click": "playerctl -p spotify previous",
+        "tooltip": false
+    },
+    "custom/player-title": {
+        "exec": "~/.config/waybar/scripts/player-pill.sh title",
+        "interval": 1,
+        "hide-empty-text": true,
+        "max-length": 28,
+        "tooltip": true,
+        "on-click": "~/.config/waybar/scripts/launch-player-overlay.sh"
+    },
+    "custom/player-toggle": {
+        "exec": "~/.config/waybar/scripts/player-pill.sh state",
+        "interval": 1,
+        "hide-empty-text": true,
+        "on-click": "playerctl -p spotify play-pause",
+        "tooltip": false
+    },
+    "custom/player-next": {
+        "exec": "~/.config/waybar/scripts/player-pill.sh next-icon",
+        "interval": 1,
+        "hide-empty-text": true,
+        "format": "{}",
+        "on-click": "playerctl -p spotify next",
+        "tooltip": false
+    },
     "custom/launcher": {
         "format": "",
         "on-click": "~/.config/rofi/launchers.sh"
@@ -41,10 +95,10 @@
     },
     "tray": {
         "icon-size": 21,
-        "spacing": 10,
+        "spacing": 10
     },
     "pulseaudio": {
-        "format": "{volume}% {icon}",
+        "format": "{icon}  {volume}%",
         "format-bluetooth": "{volume}% {icon}",
         "format-muted": "",
         "format-icons": {
@@ -60,8 +114,7 @@
             "default": [
                 "",
                 ""
-            ],
-        "on-click": "pavucontrol"
+            ]
         },
         "scroll-step": 1,
         "on-click": "pavucontrol",
@@ -72,10 +125,10 @@
     "network": {
         "interface": "wlan0",
         "format": "{ifname}",
-        "format-wifi": "{essid} ({signalStrength}%) ",
-        "format-ethernet": "{ipaddr}/{cidr} 󰊗",
+        "format-wifi": "   {essid} ({signalStrength}%)",
+        "format-ethernet": "{ipaddr}/{cidr}   ",
         "format-disconnected": "⚠︎ disconnected",
-        "tooltip-format": "{ifname} via {gwaddr} 󰊗",
+        "tooltip-format": "{ifname} via {gwaddr}   ",
         "tooltip-format-wifi": "{essid} ({signalStrength}%) ",
         "tooltip-format-ethernet": "{ifname} ",
         "tooltip-format-disconnected": "Disconnected",
@@ -100,22 +153,21 @@
     },
     "custom/notification": {
         "tooltip": true,
-        "format": "<span size='16pt'>{icon}</span>",
+        "format": "{icon}",
         "format-icons": {
-            "notification": "󱅫",
-            "none": "󰂜",
-            "dnd-notification": "󰂠",
-            "dnd-none": "󰪓",
-            "inhibited-notification": "󰂛",
-            "inhibited-none": "󰪑",
-            "dnd-inhibited-notification": "󰂛",
-            "dnd-inhibited-none": "󰪑"
+            "notification": "",
+            "none": "",
+            "dnd-notification": "",
+            "dnd-none": "",
+            "inhibited-notification": "",
+            "inhibited-none": "",
+            "dnd-inhibited-notification": "",
+            "dnd-inhibited-none": ""
         },
         "return-type": "json",
         "exec-if": "which swaync-client",
         "exec": "swaync-client -swb",
         "on-click": "swaync-client -t -sw",
-        "on-click-right": "swaync-client -d -sw",
-        "escape": true
+        "on-click-right": "swaync-client -d -sw"
     }
 }
